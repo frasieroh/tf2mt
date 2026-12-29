@@ -56,3 +56,8 @@ The launcher updates itself when a new version is out.
 - [Mouse input](docs/mouse-input.md) · [Menu stutter](docs/loadout-stall.md) · [Benchmarks](docs/phase0-report.md) · [Session cleanup](docs/session-lifetime.md)
 - [Third-party licences](THIRD_PARTY.md)
 - Graphics presets by [mastercomfig](https://github.com/mastercomfig/mastercomfig)
+
+### Aim input and frame pacing
+
+- **Game → Aim input** defaults to Standard. For a USB mouse, select Direct USB and use **Setup → Request access** to allow Input Monitoring for **tf2mt Session**. [Mouse input details](docs/mouse-input.md#direct-usb-aiming)
+- **Early Submit** is on by default for uncapped Metal. It can be disabled in Debug. [Performance measurements](docs/early-submit.md)

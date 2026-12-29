@@ -207,6 +207,13 @@ struct Pacing: Hashable, Identifiable {
     static func cap(_ fps: Int) -> Pacing { Pacing(raw: "cap:\(fps)") }
     var capFPS: Int? { raw.hasPrefix("cap:") ? Int(raw.dropFirst(4)) : nil }
 
+    func useEarlySubmit(metal: Bool, enabled: Bool, extraArgs: [String]) -> Bool {
+        guard metal, enabled, self == .uncapped else { return false }
+        // A later +fps_max in the launch options overrides the picker.
+        guard let i = extraArgs.lastIndex(where: { $0.lowercased() == "+fps_max" }) else { return true }
+        return i + 1 < extraArgs.count && extraArgs[i + 1] == "0"
+    }
+
     func label(displayHz: Int) -> String {
         switch raw {
         case "vsync": return "Vsync — match display (\(displayHz) Hz)"
@@ -516,7 +523,7 @@ final class Launcher: ObservableObject {
         }
     }
 
-    func play(pacing: Pacing, hud: Bool, friendsOffline: Bool, metalRenderer: Bool, directMouse: Bool, frameLog: Bool, steamOverlay: Bool, rubikon: Bool, micUID: String, extraArgs: String) {
+    func play(pacing: Pacing, hud: Bool, friendsOffline: Bool, metalRenderer: Bool, earlySubmit: Bool, directMouse: Bool, frameLog: Bool, steamOverlay: Bool, rubikon: Bool, micUID: String, extraArgs: String) {
         guard !launching, !tf2Running else { return }
         refreshChecks()
         guard readyToPlay else { message = "Setup incomplete — see the Setup tab."; return }
@@ -527,6 +534,8 @@ final class Launcher: ObservableObject {
         var extra = ["DXVK_CONFIG_FILE": pacing.dxvkConfig, "TF2_FRIENDS_ONLINE": friendsOffline ? "0" : "1"]
         if hud { extra["MTL_HUD_ENABLED"] = "1" }
         extra["TF2_RENDERER"] = metalRenderer ? "tf2mt" : "dxvk"
+        let options = extraArgs.split(separator: " ").map(String.init)
+        extra["TF2MT_EARLY_SUBMIT"] = pacing.useEarlySubmit(metal: metalRenderer, enabled: earlySubmit, extraArgs: options) ? "1" : "0"
         extra["TF2MT_RAWMOUSE"] = directMouse ? "1" : "0"
         extra["TF2_FRAMELOG"] = frameLog ? "1" : "0"
         extra["TF2_STEAM_OVERLAY"] = steamOverlay ? "1" : "0"
@@ -534,7 +543,7 @@ final class Launcher: ObservableObject {
         extra["TF2_MIC_UID"] = micUID   // empty: the Mac's default input
         extra["TF2MT_VSYNC"] = pacing.raw == "vsync" ? "1" : "0"   // Metal renderer follows Frame pacing too
         let env = scriptEnv(extra, removing: hud ? [] : ["MTL_HUD_ENABLED"])
-        let args = ["/bin/bash", Paths.script("play.sh")] + pacing.launchArgs + extraArgs.split(separator: " ").map(String.init)
+        let args = ["/bin/bash", Paths.script("play.sh")] + pacing.launchArgs + options
         Task.detached {
             // brand-new install only: mastercomfig Balanced (recommended); never reinstalls one the player removed
             shell(["/bin/bash", Paths.script("mastercomfig.sh"), "auto"])
@@ -964,6 +973,7 @@ struct ContentView: View {
     @AppStorage("pacing") private var pacingRaw = Pacing.vsync.raw
     @AppStorage("metalHUD") private var metalHUD = false
     @AppStorage("friendsOffline") private var friendsOffline = true
+    @AppStorage("earlySubmit") private var earlySubmit = true
     @AppStorage("directMouse") private var directMouse = false
     @AppStorage("metalRenderer") private var metalRenderer = true
     @AppStorage("frameLog") private var frameLog = false
@@ -1259,6 +1269,11 @@ struct ContentView: View {
 
     private var debug: some View {
         Card(title: "") {
+            OptionRow(title: "Early Submit",
+                      detail: "Start GPU work before waiting for a display buffer. Uncapped Metal only.",
+                      isOn: $earlySubmit)
+                .disabled(!metalRenderer || pacingRaw != Pacing.uncapped.raw)
+            Divider().overlay(Color.white.opacity(0.06))
             OptionRow(title: "Metal performance HUD",
                       detail: "Apple's FPS and frame-time overlay.", isOn: $metalHUD)
             Divider().overlay(Color.white.opacity(0.06))
@@ -1345,7 +1360,7 @@ struct ContentView: View {
         let canPlay = !launcher.tf2Running && !launcher.launching && launcher.readyToPlay
         return Button {
             launcher.play(pacing: Pacing(raw: pacingRaw), hud: metalHUD, friendsOffline: friendsOffline,
-                          metalRenderer: metalRenderer, directMouse: directMouse, frameLog: frameLog, steamOverlay: steamOverlay && !metalRenderer, rubikon: rubikon, micUID: micUID, extraArgs: extraArgs)
+                          metalRenderer: metalRenderer, earlySubmit: earlySubmit, directMouse: directMouse, frameLog: frameLog, steamOverlay: steamOverlay && !metalRenderer, rubikon: rubikon, micUID: micUID, extraArgs: extraArgs)
         } label: {
             HStack(spacing: 12) {
                 if launcher.launching { ProgressView().controlSize(.small).tint(.white) }

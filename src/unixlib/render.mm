@@ -1151,6 +1151,13 @@ void present(uint32_t bb, std::unique_lock<std::mutex> &lk)
                   g_drains == 1 ? "probe" : "queue stuck", g_refresh_ms, (unsigned long long)g_drains);
     }
     if (!drain && layer && surf_of(bb, 0, 0, s)) {
+        // Submit the scene before nextDrawable can block. The final copy stays on
+        // the same Metal queue, preserving order without a CPU wait.
+        static const bool early = [] {
+            const char *v = getenv("TF2MT_EARLY_SUBMIT");
+            return v && !strcmp(v, "1");
+        }();
+        if (early && !layer.displaySyncEnabled) submit_locked(false, nil);
         // waiting for a drawable (vsync) must not block the game thread's unix calls: drop the lock meanwhile and
         // look the back buffer up again afterwards (the object table may have grown)
         double w0 = ms_now();
